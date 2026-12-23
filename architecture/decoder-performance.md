@@ -878,8 +878,10 @@ block's literal decoding.
 `single_rounds`, `single_rounds_lockstep`, `pair_rounds_fixed` and
 `pair_rounds_lockstep` call `WriteAhead::step` once per round, until the range
 is covered. Each step gives two `prefetchw` hints and advances by 128 bytes.
-The hints are `branches::prefetch_write_data`, safe inline assembly. It does
-nothing on targets without such a hint, and nothing under Miri.
+On x86-64 the hint is `_mm_prefetch` with `_MM_HINT_ET0`: `prefetchw` when the
+build enables `prfchw`, `prefetcht0` when it does not. Other targets use
+`branches::prefetch_write_data`, which does nothing on targets without such a
+hint. Under Miri there is no hint.
 
 The loops are bound by their lookup chains and leave memory bandwidth idle, so
 the misses overlap decoding. The next block's zeroing then finds the lines

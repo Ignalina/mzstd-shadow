@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The decoder's write prefetch uses no inline assembly on x86-64.** It is
+  now `_mm_prefetch` with `_MM_HINT_ET0`. This is `prefetchw` when the build
+  enables the `prfchw` target feature, and `prefetcht0` when it does not.
+  Other targets are unchanged.
 - **Dependencies updated.** The workspace and fuzz lockfiles move to the
   latest compatible releases. `branches` (0.5.1 to 0.5.2) is the only direct
   dependency of the library that changes. The AFL package moves from `afl`

@@ -28,6 +28,40 @@ const LINE: usize = 64;
 /// levels 1, 8 and 19, 2026-11-08).
 const LINES: usize = 2;
 
+#[cfg(all(target_arch = "x86_64", not(miri)))]
+fearless_simd::kernel!(
+    /// `prefetchw` when the build enables the `prfchw` target feature,
+    /// `prefetcht0` otherwise: LLVM picks the instruction.
+    #[inline(always)]
+    fn prefetch_line_x86(sse2: Sse2, line: *const u8) {
+        core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_ET0 }>(line.cast());
+    }
+);
+
+/// Prefetches the cache line at `line` for writing, without inline
+/// assembly on x86-64.
+#[cfg(all(target_arch = "x86_64", not(miri)))]
+#[inline(always)]
+fn prefetch_line(line: *const u8) {
+    // SSE2 is part of x86-64: the token is a constant, nothing is detected.
+    if let Some(sse2) = fearless_simd::Level::baseline().as_sse2() {
+        prefetch_line_x86(sse2, line);
+    }
+}
+
+/// Prefetches the cache line at `line` for writing.
+#[cfg(all(not(target_arch = "x86_64"), not(miri)))]
+#[inline(always)]
+fn prefetch_line(line: *const u8) {
+    branches::prefetch_write_data::<u8, 0>(line);
+}
+
+/// Miri cannot run every target's hint; a hint changes nothing it could
+/// check.
+#[cfg(miri)]
+#[inline(always)]
+fn prefetch_line(_line: *const u8) {}
+
 /// The addresses of the bytes a later block will write that are not yet
 /// prefetched, as a cursor that advances a cache line at a time.
 ///
@@ -53,12 +87,7 @@ pub(crate) struct WriteAhead {
 /// nothing.
 #[inline(always)]
 pub(crate) fn prefetch_write(out: &[u8], at: usize) {
-    // Miri cannot run the hint's inline assembly; a hint changes nothing
-    // it could check.
-    #[cfg(not(miri))]
-    branches::prefetch_write_data::<u8, 0>(out.as_ptr().wrapping_add(at));
-    #[cfg(miri)]
-    let _ = (out, at);
+    prefetch_line(out.as_ptr().wrapping_add(at));
 }
 
 impl WriteAhead {
@@ -92,11 +121,8 @@ impl WriteAhead {
     #[inline(always)]
     pub(crate) fn step(&mut self) {
         if self.next < self.end {
-            // Miri cannot run the hint's inline assembly; a hint changes
-            // nothing it could check.
-            #[cfg(not(miri))]
             for line in 0..LINES {
-                branches::prefetch_write_data::<u8, 0>(self.next.wrapping_add(line * LINE));
+                prefetch_line(self.next.wrapping_add(line * LINE));
             }
             self.next = self.next.wrapping_add(LINES * LINE);
         }
